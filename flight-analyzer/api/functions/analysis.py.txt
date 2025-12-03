@@ -1,0 +1,81 @@
+import json
+import numpy as np
+import pandas as pd
+from datetime import date, timedelta
+
+# Funzione per calcolare la Media Mobile Ponderata (Weighted Moving Average)
+def calculate_wma(data, window):
+    """Calcola la WMA con pesi lineari decrescenti, dando più peso ai dati recenti."""
+    weights = np.arange(1, window + 1)
+    weights = weights / weights.sum()
+    weights = weights[::-1]
+    
+    # Utilizza una finestra di rolling per applicare i pesi
+    return data.rolling(window=window).apply(lambda x: np.dot(x, weights), raw=True)
+
+# Funzione Serverless Principale per Vercel
+# Vercel e Netlify usano un'interfaccia compatibile (come handler)
+def handler(event, context):
+    try:
+        # --- 1. Simulazione Dati ---
+        N_DAYS = 180
+        START_DATE = date.today()
+        dates = [START_DATE + timedelta(days=i) for i in range(N_DAYS)]
+
+        # Componente di trend: Leggero aumento simulato
+        trend = np.linspace(100, 120, N_DAYS)
+        
+        # Componente di stagionalità: Variazioni periodiche
+        seasonality = 10 * np.sin(np.linspace(0, 4 * np.pi, N_DAYS)) 
+
+        # Componente di rumore: Fluttuazioni casuali
+        noise = np.random.normal(0, 3, N_DAYS) 
+
+        # Prezzo Totale Simulato
+        simulated_prices = trend + seasonality + noise
+        
+        simulated_prices = np.round(np.maximum(simulated_prices, 50)).astype(int)
+
+        df = pd.DataFrame({
+            'date': dates,
+            'price': simulated_prices
+        })
+
+        # --- 2. Analisi Statistica Avanzata ---
+        WINDOW = 7  # Periodo di 7 giorni per la WMA
+        
+        # Calcolo della Media Mobile Ponderata (WMA)
+        df['wma'] = calculate_wma(df['price'], WINDOW)
+
+        # Soglia di Sconto: 10% inferiore rispetto alla WMA (il trend smussato)
+        THRESHOLD_PCT = 0.10 
+        
+        # Contrassegna come 'Acquisto Ottimale' (confronto con WMA del giorno precedente)
+        df['optimal_buy'] = np.where(
+            df['price'] < df['wma'].shift(1) * (1 - THRESHOLD_PCT), 
+            True, 
+            False
+        )
+
+        df.dropna(inplace=True)
+
+        # --- 3. Output JSON ---
+        data_output = df.copy()
+        data_output['date'] = data_output['date'].dt.strftime('%Y-%m-%d')
+        result = data_output.to_dict(orient='records')
+
+        return {
+            'statusCode': 200,
+            'headers': {
+                'Content-Type': 'application/json',
+                'Access-Control-Allow-Origin': '*', 
+            },
+            'body': json.dumps(result)
+        }
+
+    except Exception as e:
+        print(f"Errore nell'esecuzione: {e}")
+        return {
+            'statusCode': 500,
+            'body': json.dumps({'error': str(e)})
+        }

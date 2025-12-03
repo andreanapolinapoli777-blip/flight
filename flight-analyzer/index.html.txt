@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>✈️ Flight Analysis Dashboard</title>
+    <link rel="manifest" href="/manifest.json">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.0/dist/chart.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; background-color: #eef2f7; color: #2c3e50; }
+        .container { max-width: 1200px; margin: 0 auto; background-color: #ffffff; padding: 30px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
+        h1 { color: #3498db; text-align: center; border-bottom: 4px solid #3498db; padding-bottom: 15px; margin-bottom: 40px; font-weight: 300; }
+        .stats-summary { display: flex; flex-wrap: wrap; justify-content: space-around; margin-bottom: 30px; text-align: center; }
+        .stat-box { padding: 20px; background-color: #ecf0f1; border-radius: 10px; flex: 1; min-width: 250px; margin: 10px; transition: transform 0.3s; }
+        .stat-box:hover { transform: translateY(-5px); box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1); }
+        .stat-box h3 { margin: 0 0 10px 0; font-size: 1.1em; color: #7f8c8d; }
+        .stat-box p { font-size: 2.2em; font-weight: 700; color: #2980b9; margin: 0; }
+        #flightChart { max-height: 500px; }
+        .loading { text-align: center; font-size: 1.6em; color: #95a5a6; padding: 50px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>✈️ Analisi Statistica Avanzata Prezzi Voli</h1>
+        
+        <div class="stats-summary" id="statsSummary">
+            <div class="stat-box">
+                <h3>Prezzo Medio (Periodo)</h3>
+                <p id="avgPrice">Caricamento...</p>
+            </div>
+            <div class="stat-box" style="background-color: #e8f8f5;">
+                <h3>Opportunità Ottimali Trovate</h3>
+                <p id="optimalCount" style="color: #2ecc71;">Caricamento...</p>
+            </div>
+            <div class="stat-box" style="background-color: #fcf3cf;">
+                <h3>Risparmio Potenziale Medio</h3>
+                <p id="potentialSavings" style="color: #f39c12;">Caricamento...</p>
+            </div>
+        </div>
+
+        <div class="chart-container">
+            <canvas id="flightChart"></canvas>
+            <p class="loading" id="loadingMessage">⏳ Caricamento e Analisi dei Dati in corso... (Chiamata a Vercel Function)</p>
+        </div>
+    </div>
+
+    <script>
+        // 1. Service Worker Registration (PWA)
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js').then(registration => {
+                    console.log('SW registrato con successo.');
+                }).catch(registrationError => {
+                    console.error('SW registrazione fallita:', registrationError);
+                });
+            });
+        }
+
+        // 2. Data Fetching and Charting
+        async function fetchData() {
+            // *** ENDPOINT AGGIORNATO PER VERSEL ***
+            const endpoint = '/api/analysis'; 
+            
+            try {
+                const response = await fetch(endpoint);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+
+                document.getElementById('loadingMessage').style.display = 'none';
+
+                processAndVisualize(data);
+
+            } catch (error) {
+                console.error("Errore nel fetch dell'analisi:", error);
+                document.getElementById('loadingMessage').innerHTML = `
+                    <p style="color: red;">ERRORE: Impossibile caricare i dati di analisi. Controlla la Vercel Function. Dettagli: ${error.message}</p>
+                `;
+            }
+        }
+
+        function processAndVisualize(data) {
+            const labels = data.map(item => item.date);
+            const prices = data.map(item => item.price);
+            const wma = data.map(item => item.wma);
+            
+            const optimalBuyPoints = data.map(item => item.optimal_buy ? item.price : null);
+            
+            // --- Calcolo Statistiche Chiave ---
+            const avgPrice = prices.reduce((a, b) => a + b, 0) / prices.length;
+            const optimalCount = data.filter(item => item.optimal_buy).length;
+            
+            const optimalPrices = data.filter(item => item.optimal_buy).map(item => item.price);
+            const avgOptimalPrice = optimalPrices.length > 0 ? optimalPrices.reduce((a, b) => a + b, 0) / optimalPrices.length : avgPrice;
+            const potentialSavings = Math.max(0, avgPrice - avgOptimalPrice);
+
+            document.getElementById('avgPrice').innerText = `€${avgPrice.toFixed(2)}`;
+            document.getElementById('optimalCount').innerText = `${optimalCount} giorni`;
+            document.getElementById('potentialSavings').innerText = `€${potentialSavings.toFixed(2)}`;
+
+
+            // --- Grafico Chart.js ---
+            const ctx = document.getElementById('flightChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Prezzo Attuale (Simulato)',
+                            data: prices,
+                            borderColor: 'rgba(52, 152, 219, 0.7)', 
+                            borderWidth: 1.5,
+                            tension: 0.1,
+                            pointRadius: 1,
+                            fill: false
+                        },
+                        {
+                            label: 'Trend WMA (Media Mobile Ponderata)',
+                            data: wma,
+                            borderColor: 'rgba(230, 126, 34, 1)', 
+                            borderWidth: 3,
+                            tension: 0.3, 
+                            pointRadius: 0,
+                            fill: false
+                        },
+                        {
+                            label: '💰 Acquisto Ottimale (Sconto > 10% da WMA)',
+                            data: optimalBuyPoints,
+                            borderColor: 'rgba(46, 204, 113, 1)',
+                            pointBackgroundColor: 'rgba(46, 204, 113, 1)', 
+                            pointBorderColor: '#fff',
+                            pointRadius: 6, 
+                            pointStyle: 'star', 
+                            showLine: false,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top' },
+                        title: { display: true, text: 'Andamento Prezzi Voli e Periodi Ottimali' }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: 'Data di Osservazione' } },
+                        y: { title: { display: true, text: 'Prezzo (€)' }, beginAtZero: false }
+                    }
+                }
+            });
+        }
+
+        // Avvia il processo all'apertura della pagina
+        fetchData();
+    </script>
+</body>
+</html>

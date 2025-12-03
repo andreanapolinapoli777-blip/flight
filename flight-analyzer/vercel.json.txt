@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/analysis.py": {
+      "runtime": "python3.9"
+    }
+  }
+}
